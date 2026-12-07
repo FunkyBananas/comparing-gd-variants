@@ -1,4 +1,4 @@
-"""Compare five gradient-based optimizers on the same training objective."""
+"""Compare gradient-based optimizers on the same training objective."""
 
 import argparse
 from pathlib import Path
@@ -15,13 +15,15 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 # Experiment settings: all methods use the same candidate learning rates.
-METHODS = ['GD', 'Line search', 'AdaGrad', 'RMSProp', 'Adam']
+METHODS = ['GD', 'SGD', 'Mini-batch SGD', 'Line search', 'AdaGrad', 'RMSProp', 'Adam']
+STOCHASTIC_BATCH_SIZES = {'SGD': 1, 'Mini-batch SGD': 32}
 RATES = [0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03,
          0.1, 0.3, 1.0, 3.0, 10.0, 30.0]
 EPSILON = 1e-8
 GRAD_TOL = 1e-7
 GAP_TOL = 1e-4
 GAP_FLOOR = 1e-12
+SGD_SEED = 0
 
 
 # LOAD DATA 
@@ -76,8 +78,6 @@ def load_data(csv, target, task):
 
 def make_objective(X, y, task, lam):
     """Return two functions: loss(w) and gradient(w)."""
-    n = len(y)
-
     def loss(w):
         predictions = X @ w
         if task == 'binary':
@@ -90,21 +90,23 @@ def make_objective(X, y, task, lam):
         penalty = 0.5 * lam * np.dot(w[1:], w[1:])
         return float(data_loss + penalty)
 
-    def gradient(w):
-        predictions = X @ w
+    def gradient(w, rows=None):
+        batch_X = X if rows is None else X[rows]
+        batch_y = y if rows is None else y[rows]
+        predictions = batch_X @ w
         if task == 'binary':
-            residual = expit(predictions) - y
+            residual = expit(predictions) - batch_y
         else:
-            residual = predictions - y
+            residual = predictions - batch_y
 
-        g = X.T @ residual / n
+        g = batch_X.T @ residual / len(batch_X)
         g[1:] += lam * w[1:]
         return g
 
     return loss, gradient
 
 
-# THE FIVE OPTIMIZER UPDATES 
+# OPTIMIZER UPDATES
 # Each function performs ONE update, not an entire optimization run.
 # scale is a vector of learning-rate multipliers, one per parameter.
 
@@ -113,6 +115,12 @@ def gradient_descent(w, g, lr):
     scale = np.full(len(w), lr)
     new_w = w - scale * g
     return new_w, scale
+
+
+def stochastic_gradient_descent(w, lr, gradient, rng, n_samples, batch_size):
+    """Take a fixed-size step using the gradient of sampled examples."""
+    rows = rng.choice(n_samples, size=batch_size, replace=False)
+    return gradient_descent(w, gradient(w, rows), lr)
 
 
 def line_search(w, g, lr, loss, current_loss):
@@ -176,7 +184,7 @@ def adam(w, g, lr, m, v, t):
 
 # RUN ONE OPTIMIZER AND RECORD ITS PROGRESS 
 
-def optimize(method, lr, loss, gradient, d, steps):
+def optimize(method, lr, loss, gradient, d, steps, n_samples):
     # Every run starts from the same point and with empty gradient history.
     w = np.zeros(d)
     m = np.zeros(d)
@@ -184,6 +192,9 @@ def optimize(method, lr, loss, gradient, d, steps):
     current_loss = loss(w)
     n_f = 1  # number of loss evaluations
     n_g = 0  # number of gradient evaluations
+    batch_size = min(STOCHASTIC_BATCH_SIZES.get(method, n_samples), n_samples)
+    stochastic = method in STOCHASTIC_BATCH_SIZES
+    rng = np.random.default_rng(SGD_SEED) if stochastic else None
 
     # Record the starting point (iteration zero).
     history = []
@@ -192,15 +203,18 @@ def optimize(method, lr, loss, gradient, d, steps):
                     'scale_max': np.nan})
 
     for t in range(1, steps + 1):
-        g = gradient(w)
         n_g += 1
 
-        # Stop when the gradient is sufficiently small.
-        if np.linalg.norm(g) <= GRAD_TOL:
-            history[-1]['n_g'] = n_g
-            break
+        if not stochastic:
+            g = gradient(w)
+            if np.linalg.norm(g) <= GRAD_TOL:
+                history[-1]['n_g'] = n_g
+                break
 
-        if method == 'GD':
+        if stochastic:
+            w, scale = stochastic_gradient_descent(
+                w, lr, gradient, rng, n_samples, batch_size)
+        elif method == 'GD':
             w, scale = gradient_descent(w, g, lr)
         elif method == 'Line search':
             w, scale, current_loss, evaluations = line_search(
@@ -231,18 +245,19 @@ def optimize(method, lr, loss, gradient, d, steps):
         if not np.isfinite(current_loss):
             break
 
-    # Computational work is counted in evaluations, not seconds.
+    # Count each evaluation by the fraction of the dataset it processes.
     result = pd.DataFrame(history)
 
     result.loc[:, 'iteration'] = np.arange(len(result))
-    result.loc[:, 'work'] = result['n_f'] + result['n_g']
+    gradient_fraction = batch_size / n_samples
+    result.loc[:, 'work'] = result['n_f'] + gradient_fraction * result['n_g']
 
     return result
 
 
 # CHOOSE A LEARNING RATE FOR EACH METHOD
 
-def tune_rate(method, loss, gradient, d, steps, f_star):
+def tune_rate(method, loss, gradient, d, steps, f_star, n_samples):
     best_score = np.inf
     best_rate = None
     best_history = None
@@ -251,7 +266,7 @@ def tune_rate(method, loss, gradient, d, steps, f_star):
     for lr in RATES:
         # Large candidate rates can diverge. Suppress overflow warnings here.
         with np.errstate(over='ignore', invalid='ignore'):
-            history = optimize(method, lr, loss, gradient, d, steps)
+            history = optimize(method, lr, loss, gradient, d, steps, n_samples)
 
         final_loss = history['loss'].iloc[-1]
         gaps = np.maximum(history['loss'].to_numpy() - f_star, GAP_FLOOR)
@@ -286,7 +301,7 @@ def summarize(method, lr, history, f_star):
     first_work = None
     if len(hits) > 0:
         first_iteration = int(hits['iteration'].iloc[0])
-        first_work = int(hits['work'].iloc[0])
+        first_work = float(hits['work'].iloc[0])
 
     return {'method': method, 'base_rate': lr, 'final_loss': final_loss,
             'final_gap': max(final_loss - f_star, 0.0),
@@ -381,7 +396,7 @@ def main():
 
             # Find the best learning rate
             lr, history, tuning = tune_rate(
-                method, loss, gradient, d, steps, f_star
+                method, loss, gradient, d, steps, f_star, len(X)
             )
 
             # Collect performance statistics

@@ -57,6 +57,9 @@ plt.close()
 plt.figure(figsize=(9, 5))
 
 for method in methods:
+    if method in ('SGD', 'Mini-batch SGD'):
+        continue
+
     history = data[data['method'] == method]
 
     # Only plot positive multipliers after iteration zero
