@@ -15,8 +15,13 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 
 # Experiment settings: all methods use the same candidate learning rates.
-METHODS = ['GD', 'SGD', 'Mini-batch SGD', 'Line search', 'AdaGrad', 'RMSProp', 'Adam']
-STOCHASTIC_BATCH_SIZES = {'SGD': 1, 'Mini-batch SGD': 32}
+METHODS = ['GD', 'SGD', 'SGD (decay)', 'Mini-batch SGD', 'Mini-batch SGD (decay)',
+           'Line search', 'AdaGrad', 'RMSProp', 'Adam']
+STOCHASTIC_BATCH_SIZES = {
+    'SGD': 1, 'SGD (decay)': 1,
+    'Mini-batch SGD': 32, 'Mini-batch SGD (decay)': 32,
+}
+DECAYING_SGD_METHODS = {'SGD (decay)', 'Mini-batch SGD (decay)'}
 RATES = [0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03,
          0.1, 0.3, 1.0, 3.0, 10.0, 30.0]
 EPSILON = 1e-8
@@ -123,6 +128,14 @@ def stochastic_gradient_descent(w, lr, gradient, rng, n_samples, batch_size):
     return gradient_descent(w, gradient(w, rows), lr)
 
 
+def decaying_stochastic_gradient_descent(w, lr, gradient, rng, n_samples,
+                                         batch_size, completed_updates):
+    """Use inverse decay with one plus the number of completed data passes."""
+    passes = completed_updates * batch_size / n_samples
+    rate = lr / (1 + passes)
+    return stochastic_gradient_descent(w, rate, gradient, rng, n_samples, batch_size)
+
+
 def line_search(w, g, lr, loss, current_loss):
     """Try a step, check the loss, and halve the step if needed."""
     alpha = lr
@@ -211,7 +224,10 @@ def optimize(method, lr, loss, gradient, d, steps, n_samples):
                 history[-1]['n_g'] = n_g
                 break
 
-        if stochastic:
+        if method in DECAYING_SGD_METHODS:
+            w, scale = decaying_stochastic_gradient_descent(
+                w, lr, gradient, rng, n_samples, batch_size, t - 1)
+        elif stochastic:
             w, scale = stochastic_gradient_descent(
                 w, lr, gradient, rng, n_samples, batch_size)
         elif method == 'GD':
@@ -342,6 +358,8 @@ def plot(histories, f_star, name, out):
     # Plot the median coordinate multiplier, not the length of the update.
     fig, ax = plt.subplots(figsize=(8.6, 4.8), layout='constrained')
     for method in METHODS:
+        if method in ('SGD', 'Mini-batch SGD'):
+            continue
         history = histories[method].iloc[1:]
         scale = history['scale_median']
         scale = scale.where(scale > 0)

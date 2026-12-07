@@ -25,7 +25,7 @@ for method in methods:
 plt.xlabel('Iteration')
 plt.ylabel('Objective gap')
 plt.title('Convergence by iteration')
-plt.legend()
+plt.legend(ncol=2)
 plt.grid(alpha=0.3)
 plt.tight_layout()
 plt.savefig(out / '01_gap_vs_iteration.png', dpi=200)
@@ -45,7 +45,7 @@ for method in methods:
 plt.xlabel('Objective and gradient evaluations')
 plt.ylabel('Objective gap')
 plt.title('Convergence by computational work')
-plt.legend()
+plt.legend(ncol=2)
 plt.grid(alpha=0.3)
 plt.tight_layout()
 plt.savefig(out / '02_gap_vs_work.png', dpi=200)
@@ -57,6 +57,7 @@ plt.close()
 plt.figure(figsize=(9, 5))
 
 for method in methods:
+    # Show the decaying SGD schedules and omit the constant-rate SGD curves.
     if method in ('SGD', 'Mini-batch SGD'):
         continue
 
@@ -75,7 +76,7 @@ for method in methods:
 plt.xlabel('Iteration')
 plt.ylabel('Median coordinate-wise learning-rate multiplier')
 plt.title('Adaptive step-size comparison')
-plt.legend()
+plt.legend(ncol=2)
 plt.grid(alpha=0.3)
 plt.tight_layout()
 plt.savefig(out / '03_step_scaling.png', dpi=200)
