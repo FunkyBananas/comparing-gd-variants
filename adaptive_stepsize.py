@@ -16,7 +16,7 @@ from threadpoolctl import threadpool_limits
 
 # Experiment settings: all methods use the same candidate learning rates.
 METHODS = ['GD', 'SGD', 'SGD (decay)', 'Mini-batch SGD', 'Mini-batch SGD (decay)',
-           'Line search', 'Momentum', 'Nesterov' 'AdaGrad', 'RMSProp', 'Adam']
+           'Line search', 'Momentum', 'Nesterov', 'AdaGrad', 'RMSProp', 'Adam']
 STOCHASTIC_BATCH_SIZES = {
     'SGD': 1, 'SGD (decay)': 1,
     'Mini-batch SGD': 32, 'Mini-batch SGD (decay)': 32,
