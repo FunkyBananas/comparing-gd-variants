@@ -36,11 +36,11 @@ SGD_SEED = 0
 
 def load_data(csv, target, task):
     if csv is None:
-        data = load_breast_cancer()
+        data = load_diabetes()
         X = data.data
         y = data.target.astype(float)
-        task = 'binary'
-        name = 'Wisconsin Breast Cancer (demo)'
+        task = 'regression'
+        name = 'Diabetes (demo)'
     else:
         data = pd.read_csv(csv, float_precision='round_trip')
         if target not in data.columns:
