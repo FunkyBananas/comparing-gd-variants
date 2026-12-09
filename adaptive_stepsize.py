@@ -16,7 +16,7 @@ from threadpoolctl import threadpool_limits
 
 # Experiment settings: all methods use the same candidate learning rates.
 METHODS = ['GD', 'SGD', 'SGD (decay)', 'Mini-batch SGD', 'Mini-batch SGD (decay)',
-           'Line search', 'AdaGrad', 'RMSProp', 'Adam']
+           'Line search', 'Momentum', 'Nesterov' 'AdaGrad', 'RMSProp', 'Adam']
 STOCHASTIC_BATCH_SIZES = {
     'SGD': 1, 'SGD (decay)': 1,
     'Mini-batch SGD': 32, 'Mini-batch SGD (decay)': 32,
@@ -24,6 +24,7 @@ STOCHASTIC_BATCH_SIZES = {
 DECAYING_SGD_METHODS = {'SGD (decay)', 'Mini-batch SGD (decay)'}
 RATES = [0.0001, 0.0003, 0.001, 0.003, 0.01, 0.03,
          0.1, 0.3, 1.0, 3.0, 10.0, 30.0]
+MOMENTUM = 0.9
 EPSILON = 1e-8
 GRAD_TOL = 1e-7
 GAP_TOL = 1e-4
@@ -158,7 +159,22 @@ def line_search(w, g, lr, loss, current_loss):
     # No acceptable step found: keep the old point.
     return w.copy(), np.zeros(len(w)), current_loss, evaluations
 
+def momentum(w, g, lr, v):
+           v = MOMENTUM * v - lr * g
+           scale = np.full(len(w), lr)
+           new_w = w + v
+           return new_w, scale, v
 
+def nesterov(w, g_lookahead, lr, v):
+           v = MOMENTUM * v -lr * g_lookahead
+           scale = np.full(len(w), lr)
+           new_w = w + v
+           return new_w, scale, v
+
+def nesterov_lookahead(w, v): 
+           """Point to where gradient is being evaluated"""
+           return w + MOMENTUM * v
+           
 def adagrad(w, g, lr, v):
     """Remember every past squared gradient: the hiker with a notebook."""
     v = v + g * g
@@ -219,10 +235,13 @@ def optimize(method, lr, loss, gradient, d, steps, n_samples):
         n_g += 1
 
         if not stochastic:
-            g = gradient(w)
-            if np.linalg.norm(g) <= GRAD_TOL:
-                history[-1]['n_g'] = n_g
-                break
+                   if method == 'Nesterov':
+                              g = gradient(nesterov_lookahead(w,v))
+                   else:
+                       g = gradient(w)
+                       if np.linalg.norm(g) <= GRAD_TOL:
+                           history[-1]['n_g'] = n_g
+                           break
 
         if method in DECAYING_SGD_METHODS:
             w, scale = decaying_stochastic_gradient_descent(
@@ -236,6 +255,10 @@ def optimize(method, lr, loss, gradient, d, steps, n_samples):
             w, scale, current_loss, evaluations = line_search(
                 w, g, lr, loss, current_loss)
             n_f += evaluations
+        elif method == 'Momentum':
+            w, scale, v = momentum(w, g, lr, v)
+        elif method == 'Nesterov':
+            w, scale, v = nesterov(w, g, lr, v)
         elif method == 'AdaGrad':
             w, scale, v = adagrad(w, g, lr, v)
         elif method == 'RMSProp':
