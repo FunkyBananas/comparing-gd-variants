@@ -36,7 +36,7 @@ SGD_SEED = 0
 
 def load_data(csv, target, task):
     if csv is None:
-        data = load_diabetes()
+        data = load_diabetes(scaled=False)
         X = data.data
         y = data.target.astype(float)
         task = 'regression'
