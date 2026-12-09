@@ -7,6 +7,9 @@ data = pd.read_csv('adaptive_stepsize_history.csv')
 
 methods = data['method'].unique()
 
+palette = plt.cm.tab20.colors[::2] + plt.cm.tab20.colors[1::2]
+colors = {method: palette[i % len(palette)] for i, method in enumerate(methods)}
+
 # Create a folder for the plots
 out = Path('plots')
 out.mkdir(exist_ok=True)
@@ -20,7 +23,7 @@ for method in methods:
     history = data[data['method'] == method]
     gap = history['objective_gap'].clip(lower=1e-12)
 
-    plt.semilogy(history['iteration'], gap, label=method)
+    plt.semilogy(history['iteration'], gap, label=method, color=colors[method])
 
 plt.xlabel('Iteration')
 plt.ylabel('Objective gap')
@@ -40,7 +43,7 @@ for method in methods:
     history = data[data['method'] == method]
     gap = history['objective_gap'].clip(lower=1e-12)
 
-    plt.semilogy(history['work'], gap, label=method)
+    plt.semilogy(history['work'], gap, label=method, color=colors[method])
 
 plt.xlabel('Objective and gradient evaluations')
 plt.ylabel('Objective gap')
@@ -70,7 +73,8 @@ for method in methods:
     plt.semilogy(
         history['iteration'],
         history['scale_median'],
-        label=method
+        label=method,
+         color=colors[method]
     )
 
 plt.xlabel('Iteration')
