@@ -37,8 +37,8 @@ SGD_SEED = 0
 def load_data(csv, target, task):
     if csv is None:
         data = load_diabetes(scaled=False)
-        X = data.data
-        y = data.target.astype(float)
+        X = data.data / data.data.std()
+        y = (data.target - data.target.mean())  / data.target.std()
         task = 'regression'
         name = 'Diabetes (demo)'
     else:
@@ -75,7 +75,7 @@ def load_data(csv, target, task):
 
     # Standardize features, then add a column for the intercept w[0].
     X = np.ascontiguousarray(X)
-    X = StandardScaler().fit_transform(X)
+    #X = StandardScaler().fit_transform(X)
     X = np.column_stack([np.ones(len(X)), X])
     return X, y, task, name
 
